@@ -1,0 +1,28 @@
+package behavior_annex_completion
+public
+	with Base_Types, completion_types;
+
+	data Payload
+	end Payload;
+
+	system s
+		features
+			input: in event data port Base_Types::Integer;
+	end s;
+
+	system implementation s.i
+		subcomponents
+			storage: data Base_Types::Integer;
+		annex behavior_specification {**
+			variables
+				counter: Base_Types::Integer;
+			states
+				idle: initial state;
+				running: final state;
+			transitions
+				start: idle -[]-> running {
+					counter := input
+				};
+		**};
+	end s.i;
+end behavior_annex_completion;
