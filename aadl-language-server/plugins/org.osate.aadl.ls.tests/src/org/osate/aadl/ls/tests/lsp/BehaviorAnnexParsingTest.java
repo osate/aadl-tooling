@@ -23,67 +23,104 @@
  *******************************************************************************/
 package org.osate.aadl.ls.tests.lsp;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.DiagnosticSeverity;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
-import org.eclipse.emf.common.util.URI;
 import org.eclipse.xtext.ide.server.contentassist.ContentAssistService;
 import org.junit.Test;
 import org.osate.aadl.ls.AadlLanguageServer;
 import org.osate.aadl.ls.services.EmbeddedBehaviorAnnexContentAssistService;
 
+/**
+ * Exercises parsing and scoped completion in Behavior Annex subclauses embedded in AADL documents.
+ */
 public class BehaviorAnnexParsingTest extends AbstractAadlLanguageServerTest {
 
 	@Test
-	public void referenceCompletionIncludesBehaviorAndClassifierMembers() {
+	public void referenceCompletionIncludesBehaviorAndClassifierMembers() throws Exception {
 		var provider = resourceServerProviderRegistry
 				.getResourceServiceProvider(URI.createFileURI("/behavior-annex-completion.aadl"));
 		assertTrue(provider.get(ContentAssistService.class) instanceof EmbeddedBehaviorAnnexContentAssistService);
-		var source = """
-				package behavior_annex_completion
-				public
-					with Base_Types;
+		assertReferenceCompletion("in|put", "input", "input", "package");
+	}
 
-					system s
-						features
-							input: in event data port Base_Types::Integer;
-					end s;
+	@Test
+	public void qualifiedReferenceCompletionReplacesOnlyTheQualifiedName() throws Exception {
+		assertReferenceCompletion("Behavior_Annex_Completion::Pa|ylo[1]", "behavior_annex_completion::Payload",
+				"Behavior_Annex_Completion::Paylo", "input");
+	}
 
-					system implementation s.i
-						subcomponents
-							storage: data Base_Types::Integer;
-						annex behavior_specification {**
-							variables
-								counter: Base_Types::Integer;
-							states
-								idle: initial state;
-								running: final state;
-							transitions
-								start: idle -[]-> running {
-									counter := input
-								};
-						**};
-					end s.i;
-				end behavior_annex_completion;
-				""";
-		var cursorOffset = source.indexOf("counter := input") + "counter := in".length();
-		var beforeCursor = source.substring(0, cursorOffset);
+	@Test
+	public void referenceCompletionUsesMembersOfTheReceiver() throws Exception {
+		assertReferenceCompletion("self.in|pu", "input", "inpu", "counter");
+	}
+
+	@Test
+	public void referenceCompletionAfterDotUsesMembersOfTheReceiver() throws Exception {
+		assertReferenceCompletion("self.|", "input", "", "counter");
+	}
+
+	@Test
+	public void referenceCompletionAtAnEmptyAssignmentValue() throws Exception {
+		assertReferenceCompletion("|", "input", "", "package");
+	}
+
+	@Test
+	public void unindexedReferenceCompletionUsesMembersOfTheReceiver() throws Exception {
+		assertReferenceCompletion("#Timing_Properties::Period[self.in|pu]", "input", "inpu", "counter");
+	}
+
+	@Test
+	public void qualifiedReferenceCompletionAfterNamespaceSeparator() throws Exception {
+		assertReferenceCompletion("completion_types::|", "completion_types::Message", "completion_types::", "input");
+	}
+
+	private void assertReferenceCompletion(String expression, String expected, String replacedText, String excluded)
+			throws Exception {
+		var fixture = Files.readString(Path.of("test-models", "lsp-completion", "behavior-annex-completion.aadl"));
+		var markedSource = fixture.replace("counter := input", "counter := " + expression);
+		var cursorOffset = markedSource.indexOf('|');
+		var source = markedSource.substring(0, cursorOffset) + markedSource.substring(cursorOffset + 1);
+		var lineStart = source.lastIndexOf('\n', cursorOffset - 1) + 1;
+		var line = (int) source.substring(0, lineStart).chars().filter(character -> character == '\n').count();
 		testCompletion(configuration -> {
 			configuration.setFilePath("behavior-annex-completion.aadl");
+			configuration.setFilesInScope(Map.of("completion-types.aadl", """
+					package completion_types
+					public
+						data Message
+						end Message;
+					end completion_types;
+					"""));
 			configuration.setModel(source);
-			configuration.setLine((int) beforeCursor.chars().filter(character -> character == '\n').count());
-			configuration.setColumn(cursorOffset - beforeCursor.lastIndexOf('\n') - 1);
+			configuration.setLine(line);
+			configuration.setColumn(cursorOffset - lineStart);
 			configuration.setAssertCompletionList(completions -> {
 				var labels = completions.getItems().stream().map(item -> item.getLabel()).toList();
-				assertTrue(labels.toString(), labels.contains("input"));
-				assertTrue(labels.toString(), !labels.contains("package"));
+				var proposal = completions.getItems()
+						.stream()
+						.filter(item -> expected.equalsIgnoreCase(item.getLabel()))
+						.findFirst()
+						.orElse(null);
+				assertNotNull(labels.toString(), proposal);
+				assertFalse(labels.toString(), labels.contains(excluded));
+				var edit = proposal.getTextEdit().getLeft();
+				assertTrue(edit.getNewText(), expected.equalsIgnoreCase(edit.getNewText()));
+				var start = replacedText.isEmpty() ? cursorOffset
+						: source.indexOf(replacedText, source.indexOf("counter :="));
+				org.junit.Assert.assertEquals(new Range(new Position(line, start - lineStart),
+						new Position(line, start - lineStart + replacedText.length())), edit.getRange());
 			});
 		});
 	}

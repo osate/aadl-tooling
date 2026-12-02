@@ -23,6 +23,8 @@
  *******************************************************************************/
 package org.osate.aadl.ls.setup;
 
+import org.eclipse.xtext.resource.IContainer;
+import org.eclipse.xtext.resource.impl.SimpleResourceDescriptionsBasedContainerManager;
 import org.eclipse.xtext.scoping.IGlobalScopeProvider;
 import org.osate.aadl.ls.scoping.Aadl2LsGlobalScopeProvider;
 import org.osate.aadl2.modelsupport.scoping.IEClassGlobalScopeProvider;
@@ -33,6 +35,12 @@ import org.osate.xtext.aadl2.ba.BehaviorAnnexRuntimeModule;
  * server's multi-root global scope provider.
  */
 public final class BehaviorAnnexLsRuntimeModule extends BehaviorAnnexRuntimeModule {
+	@Override
+	public Class<? extends IContainer.Manager> bindIContainer$Manager() {
+		// Use project dependencies when the resource set carries the language server's workspace index.
+		return SimpleResourceDescriptionsBasedContainerManager.class;
+	}
+
 	@Override
 	public Class<? extends IGlobalScopeProvider> bindIGlobalScopeProvider() {
 		return Aadl2LsGlobalScopeProvider.class;
