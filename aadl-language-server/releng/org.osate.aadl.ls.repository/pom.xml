@@ -31,7 +31,7 @@
 	<parent>
 		<groupId>org.osate</groupId>
 		<artifactId>aadl.ls.parent</artifactId>
-		<version>0.3.0</version>
+		<version>0.4.0</version>
 		<relativePath>../..</relativePath>
 	</parent>
 
